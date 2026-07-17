@@ -1,0 +1,74 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #0a0f1e;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ant Design dark overrides */
+.ant-table-wrapper .ant-table {
+  background: rgba(255,255,255,0.02) !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid rgba(255,255,255,0.05) !important;
+}
+
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td {
+  background: rgba(255,255,255,0.03) !important;
+}
+
+.ant-tabs-tab {
+  color: rgba(255,255,255,0.45) !important;
+}
+
+.ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: #00d4ff !important;
+}
+
+.ant-tabs-ink-bar {
+  background: #00d4ff !important;
+}
+
+.ant-select-selector {
+  background: rgba(255,255,255,0.06) !important;
+  border-color: rgba(255,255,255,0.1) !important;
+  color: #fff !important;
+}
+
+.ant-select-arrow {
+  color: rgba(255,255,255,0.3) !important;
+}
+
+.ant-input-affix-wrapper {
+  background: rgba(255,255,255,0.06) !important;
+  border-color: rgba(255,255,255,0.1) !important;
+}
+
+.ant-input-affix-wrapper input {
+  background: transparent !important;
+  color: #fff !important;
+}
+
+.ant-card .ant-card-head {
+  border-bottom: 1px solid rgba(255,255,255,0.07) !important;
+  color: #fff !important;
+}
+
+.ant-collapse-ghost .ant-collapse-item {
+  border: none !important;
+}
+
+.ant-collapse-ghost .ant-collapse-header {
+  padding: 4px 0 !important;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
