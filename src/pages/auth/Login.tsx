@@ -17,7 +17,7 @@ export default function LoginPage() {
 
   // If already authenticated, redirect away
   useEffect(() => {
-    const token = localStorage.getItem("nv_admin_token");
+    const token = localStorage.getItem("nv_admin_access_token");
     if (token) {
       const from = (location.state as any)?.from?.pathname ?? "/";
       navigate(from, { replace: true });

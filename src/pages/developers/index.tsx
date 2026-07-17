@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Table, Tag, Button, Space, Typography, Tabs, Badge, Tooltip, Alert } from "antd";
-import { ClockCircleOutlined, FileSearchOutlined } from "@ant-design/icons";
-import { listAdminDevelopers, type AdminDeveloperListItem } from "../../api/adminDevelopers";
+import { Table, Tag, Button, Space, Typography, Tabs, Badge, Tooltip, Alert, Input, Select, Row, Col, Card } from "antd";
+import { ClockCircleOutlined, FileSearchOutlined, SearchOutlined } from "@ant-design/icons";
+import { listAdminDevelopers, getAdminDeveloperStats, type AdminDeveloperListItem, type AdminDeveloperStats } from "../../api/adminDevelopers";
 import { getStoredAdminRole, hasAdminRole } from "../../api/adminClient";
 import DeveloperDrawer from "../../components/DeveloperDrawer";
 
@@ -26,13 +26,25 @@ export default function DevelopersPage() {
   const [loading, setLoading] = useState(true);
   const [selectedDev, setSelectedDev] = useState<DeveloperRow | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [verificationFilter, setVerificationFilter] = useState<string | undefined>();
+  const [envFilter, setEnvFilter] = useState<string | undefined>();
+  const [statsCache, setStatsCache] = useState<Record<string, AdminDeveloperStats>>({});
+
   const role = getStoredAdminRole();
   const canReview = hasAdminRole("APPROVER", role);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    listAdminDevelopers()
+    const query: Record<string, string | number | undefined> = {};
+    if (search) query.q = search;
+    if (statusFilter) query.status = statusFilter;
+    if (verificationFilter) query.verificationStatus = verificationFilter;
+    if (envFilter) query.environment = envFilter;
+
+    listAdminDevelopers(query)
       .then((items) => {
         if (!active) return;
         const mapped = items.map((item) => ({
@@ -45,6 +57,19 @@ export default function DevelopersPage() {
         })) as DeveloperRow[];
         setDevs(mapped);
         setError(null);
+
+        // Fetch stats for each developer in parallel
+        items.forEach((item) => {
+          getAdminDeveloperStats(item.id).then((stats) => {
+            if (!active) return;
+            setStatsCache((prev) => ({ ...prev, [item.id]: stats }));
+            setDevs((prev) => prev.map((d) =>
+              d.id === item.id
+                ? { ...d, totalCustomers: stats.customers, totalVolume: stats.inboundVolume + stats.payoutVolume }
+                : d
+            ));
+          }).catch(() => {});
+        });
       })
       .catch((err) => {
         if (!active) return;
@@ -54,10 +79,8 @@ export default function DevelopersPage() {
         if (active) setLoading(false);
       });
 
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => { active = false; };
+  }, [search, statusFilter, verificationFilter, envFilter]);
 
   const kycQueue = devs.filter((d) => d.kycStatus === "PENDING");
 
@@ -94,8 +117,12 @@ export default function DevelopersPage() {
     {
       title: "Environment",
       dataIndex: "environment",
-      render: (e: string) => (
-        <Tag color={e === "LIVE" ? "geekblue" : "default"} style={{ borderRadius: 6 }}>{e}</Tag>
+      render: (e: string, r: DeveloperRow) => (
+        <Space>
+          <Tag color={e === "LIVE" ? "geekblue" : "default"} style={{ borderRadius: 6 }}>{e}</Tag>
+          {r.liveEnabled && <Tag color="success" style={{ borderRadius: 6, fontSize: 10 }}>LIVE OK</Tag>}
+          {r.frozen && <Tag color="error" style={{ borderRadius: 6, fontSize: 10 }}>FROZEN</Tag>}
+        </Space>
       ),
     },
     {
@@ -167,6 +194,41 @@ export default function DevelopersPage() {
       </div>
 
       {error ? <Alert type="error" message={error} style={{ marginBottom: 16 }} /> : null}
+
+      <Space style={{ marginBottom: 16, flexWrap: "wrap" }}>
+        <Input
+          prefix={<SearchOutlined style={{ color: "rgba(255,255,255,0.3)" }} />}
+          placeholder="Search by name, email, or company..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 280, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", borderRadius: 8 }}
+          allowClear
+        />
+        <Select
+          placeholder="Status"
+          allowClear
+          onChange={setStatusFilter}
+          style={{ width: 140, borderRadius: 8 }}
+          options={["ACTIVE", "SUSPENDED"].map((s) => ({ label: s, value: s }))}
+        />
+        <Select
+          placeholder="Verification"
+          allowClear
+          onChange={setVerificationFilter}
+          style={{ width: 160, borderRadius: 8 }}
+          options={["PENDING", "APPROVED", "REJECTED"].map((s) => ({ label: s, value: s }))}
+        />
+        <Select
+          placeholder="Environment"
+          allowClear
+          onChange={setEnvFilter}
+          style={{ width: 150, borderRadius: 8 }}
+          options={["SANDBOX", "LIVE"].map((s) => ({ label: s, value: s }))}
+        />
+        <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 13 }}>
+          {devs.length} result{devs.length !== 1 ? "s" : ""}
+        </Text>
+      </Space>
 
       <Tabs
         defaultActiveKey="kyc"

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Table, Tag, Button, Typography, Card, Badge, message, Space, Tooltip, Collapse, Alert } from "antd";
-import { PlayCircleOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Table, Tag, Button, Typography, Card, Badge, message, Space, Tooltip, Collapse, Alert, Modal } from "antd";
+import { PlayCircleOutlined, ReloadOutlined, ExclamationCircleOutlined } from "@ant-design/icons";
 import { listAdminJobsStatus, triggerAdminJob, type AdminJobStatus } from "../../api/adminJobs";
 import { listAdminDeadWebhookOutbox, replayAllAdminWebhookOutbox, type AdminWebhookOutboxEntry } from "../../api/adminWebhookOutbox";
+import { getStoredAdminRole, hasAdminRole } from "../../api/adminClient";
 
 const { Title, Text } = Typography;
 
@@ -13,39 +14,32 @@ const CARD_STYLE = {
   marginBottom: 24,
 };
 
-type SystemJob = AdminJobStatus & { id: string; schedule: string; status: "RUNNING" | "IDLE" | "FAILED"; lastRunAt: string; nextRunAt: string };
-
-type DeadLetterEntry = AdminWebhookOutboxEntry & { developerId: string; callbackUrl: string; attempts: number; failedAt: string; payload: string };
+const ALLOWED_JOB_NAMES = [
+  "poll-recovery",
+  "outbox",
+  "payout-recon",
+  "sandbox-retention",
+];
 
 export default function SystemConfigPage() {
-  const [jobs, setJobs] = useState<SystemJob[]>([]);
-  const [deadLetters, setDeadLetters] = useState<DeadLetterEntry[]>([]);
+  const [jobs, setJobs] = useState<AdminJobStatus[]>([]);
+  const [deadLetters, setDeadLetters] = useState<AdminWebhookOutboxEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [triggering, setTriggering] = useState<string | null>(null);
-  const [replaying, setReplaying] = useState<string | null>(null);
+  const [replaying, setReplaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{ type: "trigger" | "replay"; id?: string; name?: string } | null>(null);
+
+  const role = getStoredAdminRole();
+  const isSuperAdmin = hasAdminRole("SUPER_ADMIN", role);
 
   useEffect(() => {
     let active = true;
     Promise.all([listAdminJobsStatus(), listAdminDeadWebhookOutbox(100)])
       .then(([jobStatuses, webhooks]) => {
         if (!active) return;
-        setJobs(jobStatuses.map((job, index) => ({
-          ...job,
-          id: `job-${index}`,
-          schedule: "Admin-managed",
-          status: index === 0 ? "RUNNING" : "IDLE",
-          lastRunAt: new Date().toISOString(),
-          nextRunAt: new Date(Date.now() + 60000).toISOString(),
-        })));
-        setDeadLetters(webhooks.map((entry) => ({
-          ...entry,
-          developerId: entry.subscriptionId,
-          callbackUrl: "pending",
-          attempts: entry.attemptCount,
-          failedAt: entry.createdAt,
-          payload: JSON.stringify({ eventType: entry.eventType }),
-        })));
+        setJobs(jobStatuses);
+        setDeadLetters(webhooks);
         setError(null);
       })
       .catch((err) => {
@@ -56,20 +50,17 @@ export default function SystemConfigPage() {
         if (active) setLoading(false);
       });
 
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
 
-  const handleTrigger = async (jobId: string, jobName: string) => {
-    setTriggering(jobId);
+  const handleTrigger = async (jobName: string) => {
+    setTriggering(jobName);
     try {
-      await triggerAdminJob(jobName);
-      message.success(`${jobName} triggered manually`);
-      setJobs((prev) => prev.map((j) => j.id === jobId ? { ...j, status: "RUNNING" as const, lastRunAt: new Date().toISOString() } : j));
-      setTimeout(() => {
-        setJobs((prev) => prev.map((j) => j.id === jobId ? { ...j, status: "IDLE" as const } : j));
-      }, 3000);
+      const result = await triggerAdminJob(jobName);
+      message.success(`${jobName} triggered successfully`);
+      // Refresh job statuses
+      const updated = await listAdminJobsStatus();
+      setJobs(updated);
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Trigger failed");
     } finally {
@@ -77,17 +68,28 @@ export default function SystemConfigPage() {
     }
   };
 
-  const handleReplay = async () => {
-    setReplaying("all");
+  const handleReplayAll = async () => {
+    setReplaying(true);
     try {
-      await replayAllAdminWebhookOutbox();
-      message.success("Dead webhook queue re-queued for delivery");
-      setDeadLetters([]);
+      const result = await replayAllAdminWebhookOutbox();
+      message.success(`${result.requeued} dead webhooks re-queued for delivery`);
+      const updated = await listAdminDeadWebhookOutbox(100);
+      setDeadLetters(updated);
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Replay failed");
     } finally {
-      setReplaying(null);
+      setReplaying(false);
     }
+  };
+
+  const handleConfirmAction = () => {
+    if (!confirmModal) return;
+    if (confirmModal.type === "trigger" && confirmModal.name) {
+      handleTrigger(confirmModal.name);
+    } else if (confirmModal.type === "replay") {
+      handleReplayAll();
+    }
+    setConfirmModal(null);
   };
 
   const jobColumns = [
@@ -97,55 +99,46 @@ export default function SystemConfigPage() {
       render: (v: string) => <span style={{ fontFamily: "monospace", color: "#00d4ff", fontSize: 13 }}>{v}</span>,
     },
     {
-      title: "Schedule",
-      dataIndex: "schedule",
-      render: (v: string) => <span style={{ color: "rgba(255,255,255,0.55)", fontSize: 13 }}>{v}</span>,
-    },
-    {
-      title: "Status",
-      dataIndex: "status",
-      render: (v: string) => (
-        <Badge
-          status={v === "RUNNING" ? "processing" : v === "FAILED" ? "error" : "default"}
-          text={<span style={{ color: "rgba(255,255,255,0.65)", fontSize: 13 }}>{v}</span>}
-        />
-      ),
-    },
-    {
-      title: "Last Run",
-      dataIndex: "lastRunAt",
-      render: (v: string) => (
-        <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{new Date(v).toLocaleString()}</span>
-      ),
-    },
-    {
-      title: "Next Run",
-      dataIndex: "nextRunAt",
-      render: (v: string) => (
-        <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{new Date(v).toLocaleString()}</span>
+      title: "Interval",
+      dataIndex: "intervalMs",
+      render: (v: number) => (
+        <span style={{ color: "rgba(255,255,255,0.55)", fontSize: 13 }}>
+          {v >= 60000 ? `${(v / 60000).toFixed(0)} min` : `${(v / 1000).toFixed(0)} sec`}
+        </span>
       ),
     },
     {
       title: "Trigger",
-      render: (_: unknown, r: SystemJob) => (
-        <Tooltip title="Run this job now, outside its schedule">
-          <Button
-            size="small"
-            icon={<PlayCircleOutlined />}
-            loading={triggering === r.id}
-            disabled={r.status === "RUNNING"}
-            onClick={() => handleTrigger(r.id, r.name)}
-            style={{
-              background: "rgba(0,212,255,0.08)",
-              borderColor: "rgba(0,212,255,0.3)",
-              color: "#00d4ff",
-              borderRadius: 6,
-            }}
+      render: (_: unknown, r: AdminJobStatus) => {
+        const isAllowed = ALLOWED_JOB_NAMES.includes(r.name);
+        return (
+          <Tooltip
+            title={
+              !isSuperAdmin
+                ? "SUPER_ADMIN role required"
+                : !isAllowed
+                  ? `Job "${r.name}" is not in the allowed trigger list`
+                  : "Run this job now, outside its schedule"
+            }
           >
-            Run now
-          </Button>
-        </Tooltip>
-      ),
+            <Button
+              size="small"
+              icon={<PlayCircleOutlined />}
+              loading={triggering === r.name}
+              disabled={!isSuperAdmin || !isAllowed}
+              onClick={() => setConfirmModal({ type: "trigger", id: r.name, name: r.name })}
+              style={{
+                background: "rgba(0,212,255,0.08)",
+                borderColor: "rgba(0,212,255,0.3)",
+                color: "#00d4ff",
+                borderRadius: 6,
+              }}
+            >
+              Run now
+            </Button>
+          </Tooltip>
+        );
+      },
     },
   ];
 
@@ -156,33 +149,40 @@ export default function SystemConfigPage() {
       render: (v: string) => <Tag color="red" style={{ borderRadius: 6, fontFamily: "monospace", fontSize: 11 }}>{v}</Tag>,
     },
     {
-      title: "Developer",
-      dataIndex: "developerId",
+      title: "Subscription",
+      dataIndex: "subscriptionId",
       render: (v: string) => <span style={{ color: "rgba(255,255,255,0.55)", fontFamily: "monospace", fontSize: 12 }}>{v}</span>,
     },
     {
-      title: "Callback URL",
-      dataIndex: "callbackUrl",
-      render: (v: string) => <span style={{ color: "rgba(255,255,255,0.4)", fontSize: 12, wordBreak: "break-all" }}>{v}</span>,
+      title: "Status",
+      dataIndex: "status",
+      render: (v: string) => (
+        <Tag color={v === "DEAD" ? "error" : v === "DELIVERED" ? "success" : "warning"} style={{ borderRadius: 6 }}>
+          {v}
+        </Tag>
+      ),
     },
     {
       title: "Attempts",
-      dataIndex: "attempts",
+      dataIndex: "attemptCount",
       render: (v: number) => <Tag color="orange" style={{ borderRadius: 6, fontWeight: 600 }}>{v} attempts</Tag>,
     },
     {
-      title: "Failed At",
-      dataIndex: "failedAt",
-      render: (v: string) => <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>{new Date(v).toLocaleString()}</span>,
+      title: "Next Retry",
+      dataIndex: "nextRetryAt",
+      render: (v: string) => (
+        <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>
+          {v ? new Date(v).toLocaleString() : "—"}
+        </span>
+      ),
     },
     {
-      title: "Payload",
-      dataIndex: "payload",
+      title: "Created",
+      dataIndex: "createdAt",
       render: (v: string) => (
-        <Collapse
-          ghost
-          items={[{ key: "1", label: <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 12 }}>View payload</span>, children: <pre style={{ color: "#00d4ff", fontSize: 11, margin: 0, background: "rgba(0,212,255,0.05)", padding: 8, borderRadius: 4 }}>{JSON.stringify(JSON.parse(v), null, 2)}</pre> }]}
-        />
+        <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>
+          {new Date(v).toLocaleString()}
+        </span>
       ),
     },
   ];
@@ -201,27 +201,103 @@ export default function SystemConfigPage() {
       <Card
         style={CARD_STYLE}
         title={<span style={{ color: "#fff", fontWeight: 600 }}>Background Jobs</span>}
-        extra={<Tag color="blue" style={{ borderRadius: 6 }}>{jobs.filter((j) => j.status === "RUNNING").length} running</Tag>}
+        extra={
+          <Space>
+            <Tag color="blue" style={{ borderRadius: 6 }}>{jobs.length} jobs</Tag>
+            {!isSuperAdmin && (
+              <Tag color="orange" style={{ borderRadius: 6, fontSize: 11 }}>
+                SUPER_ADMIN required to trigger
+              </Tag>
+            )}
+          </Space>
+        }
       >
-        <Table dataSource={jobs} columns={jobColumns} rowKey="id" loading={loading} pagination={false} locale={{ emptyText: <span style={{ color: "rgba(255,255,255,0.35)" }}>No jobs found</span> }} />
+        <Table
+          dataSource={jobs}
+          columns={jobColumns}
+          rowKey="name"
+          loading={loading}
+          pagination={false}
+          locale={{ emptyText: <span style={{ color: "rgba(255,255,255,0.35)" }}>No jobs found</span> }}
+        />
       </Card>
 
       <Card
         style={CARD_STYLE}
         title={
           <Space>
-            <span style={{ color: "#fff", fontWeight: 600 }}>Dead Letter Queue</span>
+            <span style={{ color: "#fff", fontWeight: 600 }}>Dead Webhook Outbox</span>
             {deadLetters.length > 0 && <Badge count={deadLetters.length} style={{ backgroundColor: "#ff4d4f" }} />}
           </Space>
         }
         extra={
-          <Button size="small" loading={replaying === "all"} onClick={handleReplay} style={{ borderRadius: 6 }}>
-            Replay all
-          </Button>
+          <Tooltip title={isSuperAdmin ? "Re-queue all DEAD deliveries back to PENDING" : "SUPER_ADMIN role required"}>
+            <Button
+              size="small"
+              icon={<ReloadOutlined />}
+              loading={replaying}
+              disabled={!isSuperAdmin || deadLetters.length === 0}
+              onClick={() => setConfirmModal({ type: "replay" })}
+              style={{ borderRadius: 6 }}
+            >
+              Replay all
+            </Button>
+          </Tooltip>
         }
       >
-        <Table dataSource={deadLetters} columns={dlqColumns} rowKey="id" loading={loading} pagination={false} locale={{ emptyText: <span style={{ color: "rgba(255,255,255,0.35)" }}>Dead letter queue is empty</span> }} />
+        <Table
+          dataSource={deadLetters}
+          columns={dlqColumns}
+          rowKey="id"
+          loading={loading}
+          pagination={false}
+          locale={{ emptyText: <span style={{ color: "rgba(255,255,255,0.35)" }}>Dead letter queue is empty</span> }}
+        />
       </Card>
+
+      {/* Confirmation Modal */}
+      <Modal
+        open={!!confirmModal}
+        onCancel={() => setConfirmModal(null)}
+        title={
+          <span style={{ color: "#ff4d4f" }}>
+            <ExclamationCircleOutlined style={{ marginRight: 8 }} />
+            Confirm {confirmModal?.type === "trigger" ? "Job Trigger" : "Replay All"}
+          </span>
+        }
+        footer={
+          <Space>
+            <Button onClick={() => setConfirmModal(null)} style={{ borderRadius: 8 }}>Cancel</Button>
+            <Button
+              danger
+              type="primary"
+              loading={triggering !== null || replaying}
+              onClick={handleConfirmAction}
+              style={{ borderRadius: 8 }}
+            >
+              {confirmModal?.type === "trigger" ? `Trigger ${confirmModal.name}` : "Replay All Dead Webhooks"}
+            </Button>
+          </Space>
+        }
+        styles={{
+          header: { background: "#0d1a3a", borderBottom: "1px solid rgba(255,255,255,0.07)" },
+          body: { background: "#0d1a3a" },
+        }}
+      >
+        <div style={{ paddingTop: 8 }}>
+          {confirmModal?.type === "trigger" ? (
+            <Text style={{ color: "rgba(255,255,255,0.65)" }}>
+              Are you sure you want to manually trigger <strong style={{ color: "#fff" }}>{confirmModal.name}</strong>?
+              This will run the job outside its normal schedule.
+            </Text>
+          ) : (
+            <Text style={{ color: "rgba(255,255,255,0.65)" }}>
+              Are you sure you want to re-queue all <strong style={{ color: "#fff" }}>{deadLetters.length}</strong> dead webhook deliveries?
+              They will be moved back to <Tag color="warning" style={{ borderRadius: 4 }}>PENDING</Tag> status for retry.
+            </Text>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

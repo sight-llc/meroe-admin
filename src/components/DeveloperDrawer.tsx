@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
   Drawer, Tag, Typography, Button, Space, Divider, Spin, Badge,
-  Select, Input, Modal, Tooltip, message, Row, Col, Alert,
+  Select, Input, Modal, Tooltip, message, Row, Col, Alert, Table,
 } from "antd";
 import {
   FilePdfOutlined, FileImageOutlined, EyeOutlined, FlagOutlined,
   CheckCircleOutlined, CloseCircleOutlined, ClockCircleOutlined,
-  ExclamationCircleOutlined, ClearOutlined, RocketOutlined, StopOutlined,
+  ExclamationCircleOutlined, ClearOutlined, RocketOutlined,
+  TeamOutlined, KeyOutlined, ApiOutlined, LinkOutlined,
+  ArrowUpOutlined, ArrowDownOutlined, SearchOutlined,
+  VerifiedOutlined,
 } from "@ant-design/icons";
 import {
   getDeveloperDocuments, flagDocument, clearDocumentFlag,
@@ -16,12 +19,17 @@ import {
   approveAdminDeveloperKyc,
   enableAdminDeveloperLive,
   getAdminDeveloper,
+  getAdminDeveloperStats,
+  getAdminDeveloperCustomers,
   rejectAdminDeveloperKyc,
+  verifyAdminDeveloper,
   type AdminDeveloperDetail,
+  type AdminDeveloperStats,
 } from "../api/adminDevelopers";
+import { type AdminCustomer } from "../api/adminCustomers";
 import { getStoredAdminRole, hasAdminRole } from "../api/adminClient";
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -318,6 +326,233 @@ function RejectModal({
   );
 }
 
+// ─── Developer Customers Section ────────────────────────────────────────────────
+
+function DeveloperCustomersSection({ developerId }: { developerId: string; canReview: boolean }) {
+  const [customers, setCustomers] = useState<AdminCustomer[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string | undefined>();
+  const [kycReviewFilter, setKycReviewFilter] = useState<string | undefined>();
+
+  const loadCustomers = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    getAdminDeveloperCustomers(developerId, {
+      q: search || undefined,
+      status: statusFilter,
+      kycReviewStatus: kycReviewFilter,
+      limit: 50,
+    })
+      .then((items) => {
+        setCustomers(items);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to load customers");
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, [developerId, search, statusFilter, kycReviewFilter]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadCustomers();
+  }, [loadCustomers]);
+
+  const customerColumns = [
+    {
+      title: "Name",
+      dataIndex: "fullName",
+      render: (name: string, r: AdminCustomer) => (
+        <div>
+          <div style={{ color: "#fff", fontWeight: 600, fontSize: 13 }}>{name}</div>
+          <div style={{ color: "rgba(255,255,255,0.35)", fontSize: 11 }}>{r.email}</div>
+        </div>
+      ),
+    },
+    {
+      title: "External Ref",
+      dataIndex: "externalRef",
+      render: (v: string) => (
+        <span style={{ fontFamily: "monospace", color: "rgba(255,255,255,0.45)", fontSize: 11 }}>
+          {v || "—"}
+        </span>
+      ),
+    },
+    {
+      title: "KYC Tier",
+      dataIndex: "kycTier",
+      render: (v: string) => (
+        <Tag color={v === "TIER_2" ? "geekblue" : v === "TIER_1" ? "blue" : "default"} style={{ borderRadius: 4, fontSize: 11 }}>
+          {v.replace("_", " ")}
+        </Tag>
+      ),
+    },
+    {
+      title: "KYC Review",
+      dataIndex: "kycReviewStatus",
+      render: (v: string) => (
+        <Tag color={v === "APPROVED" ? "success" : v === "REJECTED" ? "error" : "warning"} style={{ borderRadius: 4, fontSize: 11 }}>
+          {v ? v.replace("_", " ") : "N/A"}
+        </Tag>
+      ),
+    },
+    {
+      title: "Status",
+      dataIndex: "status",
+      render: (v: string) => (
+        <Tag color={v === "ACTIVE" ? "success" : "error"} style={{ borderRadius: 4, fontSize: 11 }}>{v}</Tag>
+      ),
+    },
+  ];
+
+  return (
+    <div>
+      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 12 }}>
+        Customers
+      </Text>
+      <Space style={{ marginBottom: 12, flexWrap: "wrap" }} size={8}>
+        <Input
+          prefix={<SearchOutlined style={{ color: "rgba(255,255,255,0.3)" }} />}
+          placeholder="Search customers..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ width: 200, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#fff", borderRadius: 6, height: 32, fontSize: 12 }}
+          allowClear
+          size="small"
+        />
+        <Select
+          placeholder="Status"
+          allowClear
+          onChange={setStatusFilter}
+          style={{ width: 120, borderRadius: 6 }}
+          size="small"
+          options={["ACTIVE", "SUSPENDED", "CLOSING", "CLOSED"].map((s) => ({ label: s, value: s }))}
+        />
+        <Select
+          placeholder="KYC review"
+          allowClear
+          onChange={setKycReviewFilter}
+          style={{ width: 140, borderRadius: 6 }}
+          size="small"
+          options={["PENDING", "APPROVED", "REJECTED", "NOT_SUBMITTED"].map((s) => ({ label: s.replace("_", " "), value: s }))}
+        />
+      </Space>
+      {error ? (
+        <Alert type="error" message={error} style={{ borderRadius: 8, marginBottom: 12 }} />
+      ) : (
+        <Table
+          dataSource={customers}
+          columns={customerColumns}
+          rowKey="id"
+          loading={loading}
+          pagination={{ pageSize: 5, size: "small" }}
+          size="small"
+          locale={{ emptyText: <span style={{ color: "rgba(255,255,255,0.35)", fontSize: 12 }}>No customers found</span> }}
+          style={{ borderRadius: 8, overflow: "hidden" }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Verify Modal (generic verify endpoint) ────────────────────────────────────
+
+function VerifyModal({
+  open, developer, onConfirm, onCancel, loading,
+}: {
+  open: boolean;
+  developer: DeveloperViewModel | null;
+  onConfirm: (approve: boolean, reason: string) => void;
+  onCancel: () => void;
+  loading: boolean;
+}) {
+  const [approve, setApprove] = useState(true);
+  const [reason, setReason] = useState("");
+
+  return (
+    <Modal
+      open={open}
+      onCancel={onCancel}
+      title={
+        <span style={{ color: approve ? "#52c41a" : "#ff4d4f" }}>
+          <VerifiedOutlined style={{ marginRight: 8 }} />
+          {approve ? "Verify Developer" : "Reject Developer"}
+        </span>
+      }
+      footer={
+        <Space>
+          <Button onClick={onCancel} style={{ borderRadius: 8 }}>Cancel</Button>
+          <Button
+            type="primary"
+            danger={!approve}
+            loading={loading}
+            disabled={!approve && !reason.trim()}
+            onClick={() => { onConfirm(approve, reason); setReason(""); }}
+            style={{
+              borderRadius: 8,
+              background: approve ? "linear-gradient(135deg, #52c41a, #389e0d)" : undefined,
+              border: "none",
+            }}
+          >
+            {approve ? "Verify & Approve" : "Reject"}
+          </Button>
+        </Space>
+      }
+      styles={{
+        header: { background: "#0d1a3a", borderBottom: "1px solid rgba(255,255,255,0.07)" },
+        body: { background: "#0d1a3a" },
+      }}
+    >
+      <div style={{ paddingTop: 8 }}>
+        <div style={{ marginBottom: 16 }}>
+          <Text style={{ color: "rgba(255,255,255,0.55)", display: "block", marginBottom: 8, fontSize: 13 }}>
+            Action for <strong style={{ color: "#fff" }}>{developer?.businessName}</strong>
+          </Text>
+          <Space>
+            <Button
+              type={approve ? "primary" : "default"}
+              onClick={() => { setApprove(true); setReason(""); }}
+              style={{ borderRadius: 6, background: approve ? "linear-gradient(135deg, #52c41a, #389e0d)" : undefined, border: "none" }}
+            >
+              Approve
+            </Button>
+            <Button
+              type={!approve ? "primary" : "default"}
+              danger
+              onClick={() => setApprove(false)}
+              style={{ borderRadius: 6 }}
+            >
+              Reject
+            </Button>
+          </Space>
+        </div>
+        {!approve && (
+          <div>
+            <Text style={{ color: "rgba(255,255,255,0.55)", display: "block", marginBottom: 8, fontSize: 13 }}>
+              Reason for rejection:
+            </Text>
+            <TextArea
+              rows={3}
+              placeholder="e.g. Business registration not verifiable"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              style={{
+                background: "rgba(255,255,255,0.06)", borderColor: "rgba(255,255,255,0.1)",
+                color: "#fff", borderRadius: 8, resize: "none",
+              }}
+              maxLength={500}
+              showCount
+            />
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 // ─── Main Drawer ───────────────────────────────────────────────────────────────
 
 interface DeveloperViewModel {
@@ -346,27 +581,35 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [developerProfile, setDeveloperProfile] = useState<AdminDeveloperDetail | null>(null);
+  const [developerStats, setDeveloperStats] = useState<AdminDeveloperStats | null>(null);
+  const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const role = getStoredAdminRole();
   const canReview = hasAdminRole("APPROVER", role);
 
   useEffect(() => {
     if (!developer || !open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setDocsLoading(true);
     Promise.all([
       getDeveloperDocuments(developer.id),
       getAdminDeveloper(developer.id),
+      getAdminDeveloperStats(developer.id),
     ])
-      .then(([documents, detail]) => {
+      .then(([documents, detail, stats]) => {
         setDocs(documents);
         setDeveloperProfile(detail);
+        setDeveloperStats(stats);
       })
       .catch(() => {
         setDocs([]);
         setDeveloperProfile(null);
+        setDeveloperStats(null);
       })
       .finally(() => {
         setDocsLoading(false);
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [developer?.id, open]);
 
   if (!developer) return null;
@@ -391,7 +634,7 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
   const handleApprove = async () => {
     setActionLoading("approve");
     try {
-      await approveAdminDeveloperKyc(developer.id, { approve: true, reason: "Approved by admin" });
+      await approveAdminDeveloperKyc(developer.id);
       message.success(`KYC approved for ${developer.businessName}`);
       onUpdate({ ...developer, kycStatus: "APPROVED", environment: "LIVE" });
       onClose();
@@ -417,8 +660,21 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
       await enableAdminDeveloperLive(developer.id);
       message.success("Live environment enabled");
       onUpdate({ ...developer, environment: "LIVE" });
+      setLiveConfirmOpen(false);
       onClose();
     } catch (err) { message.error(err instanceof Error ? err.message : "Failed"); }
+    finally { setActionLoading(null); }
+  };
+
+  const handleVerify = async (approve: boolean, reason: string) => {
+    setActionLoading("verify");
+    try {
+      await verifyAdminDeveloper(developer.id, { approve, reason: reason || undefined });
+      message.success(`Developer ${approve ? "verified" : "rejected"}`);
+      onUpdate({ ...developer, kycStatus: approve ? "APPROVED" : "REJECTED" });
+      setVerifyModalOpen(false);
+      onClose();
+    } catch (err) { message.error(err instanceof Error ? err.message : "Verification failed"); }
     finally { setActionLoading(null); }
   };
 
@@ -434,7 +690,7 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
       <Drawer
         open={open}
         onClose={onClose}
-        width={560}
+        width={680}
         title={
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{
@@ -468,16 +724,31 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
         }}
         footer={
           <Space style={{ width: "100%", justifyContent: "flex-end" }} wrap>
+            {canReview && (
+              <Tooltip title={!canReview ? "APPROVER role required" : "Verify or reject this developer"}>
+                <Button
+                  icon={<VerifiedOutlined />}
+                  loading={actionLoading === "verify"}
+                  disabled={!canReview}
+                  onClick={() => setVerifyModalOpen(true)}
+                  style={{ borderRadius: 8, background: "rgba(82,196,26,0.08)", borderColor: "#52c41a", color: "#52c41a" }}
+                >
+                  Verify
+                </Button>
+              </Tooltip>
+            )}
             {developer.kycStatus === "APPROVED" && developer.environment === "SANDBOX" && (
-              <Button
-                icon={<RocketOutlined />}
-                loading={actionLoading === "live"}
-                disabled={!canReview}
-                onClick={handleEnableLive}
-                style={{ borderRadius: 8, background: "rgba(0,212,255,0.08)", borderColor: "#00d4ff", color: "#00d4ff" }}
-              >
-                Enable Live
-              </Button>
+              <Tooltip title={!canReview ? "APPROVER role required" : "Enable LIVE mode for this developer"}>
+                <Button
+                  icon={<RocketOutlined />}
+                  loading={actionLoading === "live"}
+                  disabled={!canReview}
+                  onClick={() => setLiveConfirmOpen(true)}
+                  style={{ borderRadius: 8, background: "rgba(0,212,255,0.08)", borderColor: "#00d4ff", color: "#00d4ff" }}
+                >
+                  Enable Live
+                </Button>
+              </Tooltip>
             )}
             {developer.kycStatus === "PENDING" && (
               <>
@@ -533,6 +804,118 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
             ))}
           </Row>
         </div>
+
+        {/* Developer Profile Details — from getAdminDeveloper */}
+        {developerProfile && (
+          <>
+            <Divider style={{ borderColor: "rgba(255,255,255,0.07)", margin: "16px 0" }} />
+            <div style={{ marginBottom: 20 }}>
+              <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 12 }}>
+                Account Details
+              </Text>
+              <Row gutter={[12, 12]}>
+                <Col span={12}>
+                  <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                    <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Transaction PIN</Text>
+                    {developerProfile.hasTransactionPin ? (
+                      <Tag color="success" style={{ borderRadius: 6 }}>Configured</Tag>
+                    ) : (
+                      <Tag color="warning" style={{ borderRadius: 6 }}>Not Set</Tag>
+                    )}
+                  </div>
+                </Col>
+                <Col span={12}>
+                  <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                    <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>LIVE Enabled</Text>
+                    <Tag color={developerProfile.liveEnabled ? "success" : "default"} style={{ borderRadius: 6 }}>
+                      {developerProfile.liveEnabled ? "Yes" : "No"}
+                    </Tag>
+                  </div>
+                </Col>
+                <Col span={12}>
+                  <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                    <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Single Payout Limit</Text>
+                    <span style={{ color: "#fff", fontWeight: 600 }}>{developerProfile.singlePayoutLimit ? formatNGN(developerProfile.singlePayoutLimit) : "—"}</span>
+                  </div>
+                </Col>
+                <Col span={12}>
+                  <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                    <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Daily Payout Limit</Text>
+                    <span style={{ color: "#fff", fontWeight: 600 }}>{developerProfile.dailyPayoutLimit ? formatNGN(developerProfile.dailyPayoutLimit) : "—"}</span>
+                  </div>
+                </Col>
+                {developerProfile.verificationNotes && (
+                  <Col span={24}>
+                    <div style={{ background: "rgba(250,140,22,0.06)", border: "1px solid rgba(250,140,22,0.2)", borderRadius: 8, padding: "10px 14px" }}>
+                      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Verification Notes</Text>
+                      <Text style={{ color: "#fa8c16", fontSize: 13 }}>{developerProfile.verificationNotes}</Text>
+                    </div>
+                  </Col>
+                )}
+                {developerProfile.subAccountRefOps && (
+                  <Col span={12}>
+                    <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Ops Sub-Account</Text>
+                      <span style={{ color: "#00d4ff", fontFamily: "monospace", fontSize: 12 }}>{developerProfile.subAccountRefOps}</span>
+                    </div>
+                  </Col>
+                )}
+                {developerProfile.subAccountRefVault && (
+                  <Col span={12}>
+                    <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px" }}>
+                      <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, display: "block", marginBottom: 4 }}>Vault Sub-Account</Text>
+                      <span style={{ color: "#00d4ff", fontFamily: "monospace", fontSize: 12 }}>{developerProfile.subAccountRefVault}</span>
+                    </div>
+                  </Col>
+                )}
+              </Row>
+            </div>
+          </>
+        )}
+
+        {/* Developer Stats — from getAdminDeveloperStats */}
+        {developerStats && (
+          <>
+            <Divider style={{ borderColor: "rgba(255,255,255,0.07)", margin: "16px 0" }} />
+            <div style={{ marginBottom: 20 }}>
+              <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.5px", display: "block", marginBottom: 12 }}>
+                Statistics
+              </Text>
+              <Row gutter={[12, 12]}>
+                {[
+                  { label: "Customers", value: developerStats.customers.toLocaleString(), icon: <TeamOutlined />, color: "#00d4ff" },
+                  { label: "Apps", value: developerStats.apps.toLocaleString(), icon: <ApiOutlined />, color: "#36cfc9" },
+                  { label: "Active API Keys", value: developerStats.activeApiKeys.toLocaleString(), icon: <KeyOutlined />, color: "#73d13d" },
+                  { label: "Webhook Subs", value: developerStats.activeWebhookSubscriptions.toLocaleString(), icon: <LinkOutlined />, color: "#ffa940" },
+                  { label: "Inbound TX", value: developerStats.inboundCount.toLocaleString(), icon: <ArrowDownOutlined />, color: "#52c41a" },
+                  { label: "Inbound Volume", value: formatNGN(developerStats.inboundVolume), icon: <ArrowDownOutlined />, color: "#52c41a" },
+                  { label: "Payout TX", value: developerStats.payoutCount.toLocaleString(), icon: <ArrowUpOutlined />, color: "#ff4d4f" },
+                  { label: "Payout Volume", value: formatNGN(developerStats.payoutVolume), icon: <ArrowUpOutlined />, color: "#ff4d4f" },
+                ].map(({ label, value, icon, color }) => (
+                  <Col span={12} key={label}>
+                    <div style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 8, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10 }}>
+                      <div style={{ width: 32, height: 32, borderRadius: 8, background: `${color}15`, border: `1px solid ${color}30`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                        {icon}
+                      </div>
+                      <div>
+                        <Text style={{ color: "rgba(255,255,255,0.35)", fontSize: 10, display: "block" }}>{label}</Text>
+                        <span style={{ color: "#fff", fontWeight: 600, fontSize: 14 }}>{value}</span>
+                      </div>
+                    </div>
+                  </Col>
+                ))}
+              </Row>
+            </div>
+          </>
+        )}
+
+        {/* Developer Customers — from getAdminDeveloperCustomers */}
+        {developer && (
+          <>
+            <Divider style={{ borderColor: "rgba(255,255,255,0.07)", margin: "16px 0" }} />
+            <DeveloperCustomersSection developerId={developer.id} canReview={canReview} />
+          </>
+        )}
 
         <Divider style={{ borderColor: "rgba(255,255,255,0.07)", margin: "16px 0" }} />
 
@@ -616,6 +999,71 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
         onCancel={() => setRejectModalOpen(false)}
         loading={actionLoading === "reject"}
       />
+
+      {/* Verify Modal */}
+      <VerifyModal
+        open={verifyModalOpen}
+        developer={developer}
+        onConfirm={handleVerify}
+        onCancel={() => setVerifyModalOpen(false)}
+        loading={actionLoading === "verify"}
+      />
+
+      {/* Enable Live Confirmation Modal */}
+      <Modal
+        open={liveConfirmOpen}
+        onCancel={() => setLiveConfirmOpen(false)}
+        title={
+          <span style={{ color: "#00d4ff" }}>
+            <RocketOutlined style={{ marginRight: 8 }} />
+            Enable LIVE Mode
+          </span>
+        }
+        footer={
+          <Space>
+            <Button onClick={() => setLiveConfirmOpen(false)} style={{ borderRadius: 8 }}>Cancel</Button>
+            <Button
+              type="primary"
+              loading={actionLoading === "live"}
+              onClick={handleEnableLive}
+              style={{
+                borderRadius: 8,
+                background: "linear-gradient(135deg, #00d4ff, #0066cc)",
+                border: "none",
+              }}
+            >
+              Confirm Enable LIVE
+            </Button>
+          </Space>
+        }
+        styles={{
+          header: { background: "#0d1a3a", borderBottom: "1px solid rgba(255,255,255,0.07)" },
+          body: { background: "#0d1a3a" },
+        }}
+      >
+        <div style={{ paddingTop: 8 }}>
+          <Text style={{ color: "rgba(255,255,255,0.65)" }}>
+            Are you sure you want to enable <strong style={{ color: "#fff" }}>LIVE</strong> mode for <strong style={{ color: "#fff" }}>{developer.businessName}</strong>?
+          </Text>
+          <div style={{ marginTop: 12, padding: "12px 16px", background: "rgba(0,212,255,0.06)", border: "1px solid rgba(0,212,255,0.15)", borderRadius: 8 }}>
+            <Text style={{ color: "rgba(255,255,255,0.45)", fontSize: 12, display: "block", marginBottom: 4 }}>
+              Current LIVE status
+            </Text>
+            <Tag color={developer.environment === "LIVE" ? "success" : "default"} style={{ borderRadius: 6 }}>
+              {developer.environment === "LIVE" ? "Already LIVE" : "Sandbox"}
+            </Tag>
+            {developerProfile?.liveEnabled && (
+              <Tag color="success" style={{ borderRadius: 6, marginLeft: 8 }}>LIVE enabled</Tag>
+            )}
+          </div>
+          <Alert
+            style={{ marginTop: 12, borderRadius: 8 }}
+            type="warning"
+            showIcon
+            message="This is an operational action. LIVE mode enables real transaction processing."
+          />
+        </div>
+      </Modal>
     </>
   );
 }
