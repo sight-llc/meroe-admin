@@ -391,7 +391,7 @@ export default function DeveloperDrawer({ developer, open, onClose, onUpdate }: 
   const handleApprove = async () => {
     setActionLoading("approve");
     try {
-      await approveAdminDeveloperKyc(developer.id, { approve: true, reason: "Approved by admin" });
+      await approveAdminDeveloperKyc(developer.id);
       message.success(`KYC approved for ${developer.businessName}`);
       onUpdate({ ...developer, kycStatus: "APPROVED", environment: "LIVE" });
       onClose();

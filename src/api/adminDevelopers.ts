@@ -1,4 +1,5 @@
 import { adminRequest } from "./adminClient";
+import { type AdminCustomer } from "./adminCustomers";
 
 export interface AdminDeveloperListItem {
   id: string;
@@ -65,7 +66,7 @@ export async function getAdminDeveloperStats(id: string): Promise<AdminDeveloper
   return adminRequest<AdminDeveloperStats>(`/v1/admin/developers/${id}/stats`);
 }
 
-export async function getAdminDeveloperCustomers(id: string, query: AdminDeveloperCustomerQuery = {}): Promise<AdminDeveloperStats> {
+export async function getAdminDeveloperCustomers(id: string, query: AdminDeveloperCustomerQuery = {}): Promise<AdminCustomer[]> {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") {
@@ -73,7 +74,7 @@ export async function getAdminDeveloperCustomers(id: string, query: AdminDevelop
     }
   });
   const suffix = params.toString() ? `?${params.toString()}` : "";
-  return adminRequest<AdminDeveloperStats>(`/v1/admin/developers/${id}/customers${suffix}`);
+  return adminRequest<AdminCustomer[]>(`/v1/admin/developers/${id}/customers${suffix}`);
 }
 
 export async function verifyAdminDeveloper(id: string, payload: AdminDeveloperReviewPayload): Promise<AdminDeveloperDetail> {
@@ -83,10 +84,9 @@ export async function verifyAdminDeveloper(id: string, payload: AdminDeveloperRe
   });
 }
 
-export async function approveAdminDeveloperKyc(id: string, payload: AdminDeveloperReviewPayload): Promise<AdminDeveloperDetail> {
+export async function approveAdminDeveloperKyc(id: string): Promise<AdminDeveloperDetail> {
   return adminRequest<AdminDeveloperDetail>(`/v1/admin/developers/${id}/approve-kyc`, {
     method: "POST",
-    body: JSON.stringify(payload),
   });
 }
 

@@ -113,7 +113,7 @@ export default function App() {
               <Route
                 path="/login"
                 element={
-                  localStorage.getItem("nv_admin_token")
+                  localStorage.getItem("nv_admin_access_token")
                     ? <Navigate to="/" replace />
                     : <LoginPage />
                 }
